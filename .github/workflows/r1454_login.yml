@@ -1,0 +1,104 @@
+name: r1454-login
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Test Djoser username login
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = 'https://app.leadsherpa.com/services/leads/api/v1'
+          IDENTITIES = [
+              {
+                  'label': 'r1454_33155',
+                  'email': 'hes.hul.al.a@gmail.com',
+                  'password': 'R1245!OY0uNGXfum48otsa1ulMib4gBip2vWAv',
+              },
+              {
+                  'label': 'r1454_33159',
+                  'email': 'rumi.demo.rex@gmail.com',
+                  'password': 'R1245!cHSE0xaC42t5lE8naHGUel_bFsii2ObG',
+              },
+          ]
+          ROUTES = [
+              ('me', '/auth/users/me/'),
+              ('companies', '/companies/'),
+              ('leads', '/leads/'),
+              ('prospects', '/prospects/'),
+              ('profiles', '/profiles/'),
+              ('telephony', '/telephony/'),
+          ]
+
+          def call(method, path, payload=None, token=None):
+              headers = {
+                  'Accept': 'application/json, text/plain, */*',
+                  'Origin': 'https://app.leadsherpa.com',
+                  'Referer': 'https://app.leadsherpa.com/',
+                  'User-Agent': 'Mozilla/5.0 Chrome/146 Safari/537.36',
+              }
+              data = None
+              if payload is not None:
+                  data = json.dumps(payload).encode()
+                  headers['Content-Type'] = 'application/json'
+              if token:
+                  headers['Authorization'] = 'Bearer ' + token
+              req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+              started = time.time()
+              try:
+                  with urllib.request.urlopen(req, timeout=40) as resp:
+                      raw = resp.read().decode('utf-8', 'replace')
+                      status = resp.status
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode('utf-8', 'replace')
+                  status = exc.code
+              except Exception as exc:
+                  return {'status': None, 'error': type(exc).__name__ + ': ' + str(exc)[:300]}
+              try:
+                  body = json.loads(raw) if raw else None
+              except Exception:
+                  body = raw[:500]
+              return {'status': status, 'elapsed': round(time.time() - started, 3), 'body': body}
+
+          out = []
+          for identity in IDENTITIES:
+              record = {'label': identity['label'], 'attempts': []}
+              access = ''
+              variants = [
+                  ('username_email', {'username': identity['email'], 'password': identity['password']}),
+                  ('email_key', {'email': identity['email'], 'password': identity['password']}),
+                  ('username_localpart', {'username': identity['email'].split('@')[0], 'password': identity['password']}),
+              ]
+              for label, payload in variants:
+                  result = call('POST', '/auth/jwt/create/', payload)
+                  result['label'] = label
+                  if isinstance(result.get('body'), dict):
+                      access = str(result['body'].get('access') or access)
+                      result['body'].pop('access', None)
+                      result['body'].pop('refresh', None)
+                  record['attempts'].append(result)
+              record['access_obtained'] = bool(access)
+              if access:
+                  record['access_sha256'] = hashlib.sha256(access.encode()).hexdigest()
+                  record['routes'] = []
+                  for route_label, path in ROUTES:
+                      result = call('GET', path, token=access)
+                      result['label'] = route_label
+                      result['path'] = path
+                      record['routes'].append(result)
+              out.append(record)
+          print('R1454_LOGIN_B64 ' + base64.b64encode(json.dumps(out, separators=(',', ':')).encode()).decode())
+          PY
