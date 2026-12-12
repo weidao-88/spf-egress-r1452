@@ -1,0 +1,15 @@
+name: r1454-surface
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo ok
+          echo https://app.leadsherpa.com/
+          curl -sSL https://app.leadsherpa.com/ -o /tmp/index.html
+          wc -c /tmp/index.html
+          sha256sum /tmp/index.html
+          head -c 12000 /tmp/index.html
+          grep -oE '(src|href)=[^ ]+\.(js|mjs)[^ ]*' /tmp/index.html | tr -d '\042\047' | sed -e 's/^src=//' -e 's/^href=//' | sort -u | sed -n '1,120p'
