@@ -1,0 +1,75 @@
+name: r1458-profile-options
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect profile and company API metadata
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = 'https://app.leadsherpa.com/services/leads/api/v1'
+          HOST = 'https://app.leadsherpa.com'
+          REFRESH = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzUwMDg3NSwiaWF0IjoxNzk2ODk2MDc1LCJqdGkiOiJhNzlmNzQxOWYyYzQ0ZTlmODU5MDMxZGMwNjA5YTYzNyIsInVzZXJfaWQiOjMzMTM2fQ.cHeIF_8t1q2sHfpy_wQVskR5u3QrmXidS2D596SAxTo'
+
+          def call(method, path, payload=None, token=None):
+              data = None
+              headers = {
+                  'Accept': 'application/json, text/plain, */*',
+                  'Origin': HOST,
+                  'Referer': HOST + '/',
+                  'User-Agent': 'Mozilla/5.0 Chrome/146 Safari/537.36',
+              }
+              if payload is not None:
+                  data = json.dumps(payload).encode()
+                  headers['Content-Type'] = 'application/json'
+              if token:
+                  headers['Authorization'] = 'Bearer ' + token
+              request = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+              started = time.time()
+              try:
+                  with urllib.request.urlopen(request, timeout=45) as response:
+                      raw = response.read().decode('utf-8', 'replace')
+                      status = response.status
+                      allow = response.headers.get('Allow')
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode('utf-8', 'replace')
+                  status = exc.code
+                  allow = exc.headers.get('Allow')
+              except Exception as exc:
+                  return {'status': None, 'error': type(exc).__name__ + ': ' + str(exc)[:400]}
+              try:
+                  body = json.loads(raw) if raw else None
+              except Exception:
+                  body = raw[:8000]
+              return {
+                  'status': status,
+                  'elapsed': round(time.time() - started, 3),
+                  'allow': allow,
+                  'body': body,
+              }
+
+          out = {}
+          refreshed = call('POST', '/auth/jwt/refresh/', {'refresh': REFRESH})
+          out['refresh'] = refreshed
+          body = refreshed.get('body') if isinstance(refreshed.get('body'), dict) else {}
+          access = str(body.get('access') or '')
+          if access:
+              out['user_profiles_options'] = call('OPTIONS', '/user-profiles/', token=access)
+              out['companies_options'] = call('OPTIONS', '/companies/', token=access)
+          print('R1458_RESULT_B64 ' + base64.b64encode(
+              json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode()
+          ).decode())
+          PY
