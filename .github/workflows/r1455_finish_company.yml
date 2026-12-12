@@ -1,0 +1,94 @@
+name: r1455-finish-company
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  complete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Complete LeadSherpa company registration
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = 'https://app.leadsherpa.com/services/leads/api/v1'
+          REFRESH = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzUwMDg3NSwiaWF0IjoxNzk2ODk2MDc1LCJqdGkiOiJhNzlmNzQxOWYyYzQ0ZTlmODU5MDMxZGMwNjA5YTYzNyIsInVzZXJfaWQiOjMzMTM2fQ.cHeIF_8t1q2sHfpy_wQVskR5u3QrmXidS2D596SAxTo'
+          PAYLOAD = {
+              'name': 'R1455 Sandbox Holdings',
+              'howDidYouHear': 'fixture',
+              'realEstateExperienceRating': 1,
+              'timezone': 'America/Los_Angeles',
+              'billingAddress': '100 Fixture Street',
+              'city': 'Los Angeles',
+              'state': 'CA',
+              'zipCode': '90001',
+              'interestingFeatures': ['skip_trace'],
+              'utmData': None,
+          }
+
+          def call(method, path, payload=None, token=None):
+              headers = {
+                  'Accept': 'application/json, text/plain, */*',
+                  'Origin': 'https://app.leadsherpa.com',
+                  'Referer': 'https://app.leadsherpa.com/register',
+                  'User-Agent': 'Mozilla/5.0 Chrome/146 Safari/537.36',
+              }
+              data = None
+              if payload is not None:
+                  data = json.dumps(payload).encode()
+                  headers['Content-Type'] = 'application/json'
+              if token:
+                  headers['Authorization'] = 'Bearer ' + token
+              req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+              started = time.time()
+              try:
+                  with urllib.request.urlopen(req, timeout=45) as resp:
+                      raw = resp.read().decode('utf-8', 'replace')
+                      status = resp.status
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode('utf-8', 'replace')
+                  status = exc.code
+              except Exception as exc:
+                  return {'status': None, 'error': type(exc).__name__ + ': ' + str(exc)[:500]}
+              try:
+                  body = json.loads(raw) if raw else None
+              except Exception:
+                  body = raw[:5000]
+              return {'status': status, 'elapsed': round(time.time() - started, 3), 'body': body}
+
+          out = {'steps': []}
+          refresh = call('POST', '/auth/jwt/refresh/', {'refresh': REFRESH})
+          out['steps'].append({'label': 'refresh', **refresh})
+          body = refresh.get('body')
+          access = body.get('access') if isinstance(body, dict) else None
+          if access:
+              out['access_sha256'] = __import__('hashlib').sha256(access.encode()).hexdigest()
+              out['steps'].append({'label': 'me_before', **call('GET', '/auth/users/me/', token=access)})
+              created = call('POST', '/companies/', PAYLOAD, token=access)
+              out['steps'].append({'label': 'create_company', **created})
+              created_body = created.get('body')
+              company_id = created_body.get('id') if isinstance(created_body, dict) else None
+              out['company_id'] = company_id
+              out['steps'].append({'label': 'me_after', **call('GET', '/auth/users/me/', token=access)})
+              out['steps'].append({'label': 'profiles', **call('GET', '/user-profiles/', token=access)})
+              if company_id:
+                  for label, path in [
+                      ('company', '/companies/%s/' % company_id),
+                      ('features', '/companies/%s/features/' % company_id),
+                      ('entitlements', '/companies/%s/active_entitlements/' % company_id),
+                      ('integrations', '/companies/%s/integrations/' % company_id),
+                  ]:
+                      out['steps'].append({'label': label, **call('GET', path, token=access)})
+              out['steps'].append({'label': 'telephony', **call('GET', '/telephony/', token=access)})
+          encoded = base64.b64encode(json.dumps(out, separators=(',', ':')).encode()).decode()
+          print('R1455_COMPLETE_B64 ' + encoded)
+          PY
