@@ -29,13 +29,13 @@ jobs:
             Write-Output 'R1548_EGRESS_CONTROL unexpected_login_ok'
             exit 4
           } catch {
-            $error = $_.Exception
-            while ($error.InnerException) { $error = $error.InnerException }
+            $sqlError = $_.Exception
+            while ($sqlError.InnerException) { $sqlError = $sqlError.InnerException }
             $number = $null
-            if ($error -is [System.Data.SqlClient.SqlException]) {
-              $number = $error.Number
+            if ($sqlError -is [System.Data.SqlClient.SqlException]) {
+              $number = $sqlError.Number
             }
-            Write-Output ('R1548_EGRESS_CONTROL number=' + $number + ' message=' + $error.Message)
+            Write-Output ('R1548_EGRESS_CONTROL number=' + $number + ' message=' + $sqlError.Message)
             if ($number -eq 18456) { exit 0 }
             if ($number -eq 40615) { exit 2 }
             exit 3
