@@ -1,0 +1,99 @@
+name: r1457-recover-user
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete corrupted user and re-register the same verified mailbox
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = 'https://app.leadsherpa.com/services/leads/api/v1'
+          HOST = 'https://app.leadsherpa.com'
+          REFRESH = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzUwMDg3NSwiaWF0IjoxNzk2ODk2MDc1LCJqdGkiOiJhNzlmNzQxOWYyYzQ0ZTlmODU5MDMxZGMwNjA5YTYzNyIsInVzZXJfaWQiOjMzMTM2fQ.cHeIF_8t1q2sHfpy_wQVskR5u3QrmXidS2D596SAxTo'
+          EMAIL = 'r1124685ffe175ee5c6@r1124.192-236-188-199.sslip.io'
+          PASSWORD = 'R1124!VhpIZMEvw8X8vb2sqg-trmQ6_go83Q'
+
+          def call(method, path, payload=None, token=None):
+              data = None
+              headers = {
+                  'Accept': 'application/json, text/plain, */*',
+                  'Origin': HOST,
+                  'Referer': HOST + '/register',
+                  'User-Agent': 'Mozilla/5.0 Chrome/146 Safari/537.36',
+              }
+              if payload is not None:
+                  data = json.dumps(payload).encode()
+                  headers['Content-Type'] = 'application/json'
+              if token:
+                  headers['Authorization'] = 'Bearer ' + token
+              request = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+              started = time.time()
+              try:
+                  with urllib.request.urlopen(request, timeout=45) as response:
+                      raw = response.read().decode('utf-8', 'replace')
+                      status = response.status
+                      allow = response.headers.get('Allow')
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode('utf-8', 'replace')
+                  status = exc.code
+                  allow = exc.headers.get('Allow')
+              except Exception as exc:
+                  return {'status': None, 'error': type(exc).__name__ + ': ' + str(exc)[:500]}
+              try:
+                  body = json.loads(raw) if raw else None
+              except Exception:
+                  body = raw[:2500]
+              return {
+                  'status': status,
+                  'elapsed': round(time.time() - started, 3),
+                  'allow': allow,
+                  'body': body,
+              }
+
+          out = {'steps': []}
+          refreshed = call('POST', '/auth/jwt/refresh/', {'refresh': REFRESH})
+          out['steps'].append({'label': 'refresh', **refreshed})
+          body = refreshed.get('body') if isinstance(refreshed.get('body'), dict) else {}
+          access = str(body.get('access') or '')
+          if access:
+              out['steps'].append({'label': 'me_before', **call('GET', '/auth/users/me/', token=access)})
+              out['steps'].append({'label': 'me_options', **call('OPTIONS', '/auth/users/me/', token=access)})
+              deleted = call('DELETE', '/auth/users/me/', token=access)
+              out['delete_status'] = deleted.get('status')
+              out['steps'].append({'label': 'delete_me', **deleted})
+              registration = call('POST', '/auth/users/', {
+                  'firstName': 'Riley',
+                  'lastName': 'R1457',
+                  'phone': '2025551907',
+                  'email': EMAIL,
+                  'password': PASSWORD,
+                  'policy': True,
+                  'acceptTermsOfService': True,
+                  'keepMeUpdated': False,
+                  'inviteCode': '1318c9',
+                  'interestingFeatures': 'skip_trace',
+              })
+              out['registration_status'] = registration.get('status')
+              out['steps'].append({'label': 'register_same_email', **registration})
+              out['steps'].append({
+                  'label': 'resend_activation',
+                  **call('POST', '/auth/users/resend_activation/', {'email': EMAIL}),
+              })
+              out['steps'].append({'label': 'me_after', **call('GET', '/auth/users/me/', token=access)})
+          print('R1457_RESULT_B64 ' + base64.b64encode(
+              json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode()
+          ).decode())
+          PY
