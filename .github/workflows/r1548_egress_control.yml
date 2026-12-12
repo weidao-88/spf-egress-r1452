@@ -1,0 +1,44 @@
+name: r1548-egress-control
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  control:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - name: Single SQL egress control
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.Data
+          $server = 'searchpeoplefree.database.windows.net'
+          $user = 'r1548_gh_control_no_such_login'
+          $password = 'definitely_wrong_1548'
+          $cs = 'Server=tcp:' + $server + ',1433;Database=master;User ID=' + $user +
+            ';Password=' + $password +
+            ';Encrypt=True;TrustServerCertificate=True;Connection Timeout=12;Application Name=R1548-Egress-Control'
+          $connection = $null
+          try {
+            $connection = New-Object System.Data.SqlClient.SqlConnection $cs
+            $connection.Open()
+            Write-Output 'R1548_EGRESS_CONTROL unexpected_login_ok'
+            exit 4
+          } catch {
+            $error = $_.Exception
+            while ($error.InnerException) { $error = $error.InnerException }
+            $number = $null
+            if ($error -is [System.Data.SqlClient.SqlException]) {
+              $number = $error.Number
+            }
+            Write-Output ('R1548_EGRESS_CONTROL number=' + $number + ' message=' + $error.Message)
+            if ($number -eq 18456) { exit 0 }
+            if ($number -eq 40615) { exit 2 }
+            exit 3
+          } finally {
+            if ($connection) { $connection.Dispose() }
+          }
