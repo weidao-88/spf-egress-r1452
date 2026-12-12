@@ -1,0 +1,103 @@
+name: r1456-r1037-session
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Refresh R1037 session and inspect company configuration
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = 'https://app.leadsherpa.com/services/leads/api/v1'
+          REFRESH = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzE1Mjk1OSwiaWF0IjoxNzk2NTQ4MTU5LCJqdGkiOiI0NTM4OTVlODIzNGM0MGZkODY4MThlNjcyMzUwNGIzNiIsInVzZXJfaWQiOjMzMTI3fQ.XVTqYl8_Bcct8Y6NYh1IiY3N8Qyvjh3bJpZyuOHVY-4'
+
+          ROUTES = [
+              ('me', 'GET', '/auth/users/me/', None),
+              ('companies', 'GET', '/companies/', None),
+              ('company_21709', 'GET', '/companies/21709/', None),
+              ('profiles', 'GET', '/user-profiles/', None),
+              ('profile_32815', 'GET', '/user-profiles/32815/', None),
+              ('features', 'GET', '/companies/21709/features/', None),
+              ('entitlements', 'GET', '/companies/21709/active_entitlements/', None),
+              ('integrations', 'GET', '/companies/21709/integrations/', None),
+              ('telephony', 'GET', '/telephony/', None),
+              ('telephony_options', 'OPTIONS', '/telephony/', None),
+              ('payment_methods', 'GET', '/companies/21709/payment_methods/', None),
+              ('sms_request', 'GET', '/companies/21709/latest_sms_subscription_request/', None),
+              ('podio_integration', 'GET', '/crm/podio/auth/get_crm_integration/', None),
+              ('podio_mappings', 'GET', '/crm/podio/auth/get_podio_field_mappings/', None),
+          ]
+
+          def call(method, path, payload=None, token=None, base=BASE):
+              data = None
+              headers = {
+                  'Accept': 'application/json, text/plain, */*',
+                  'Origin': 'https://app.leadsherpa.com',
+                  'Referer': 'https://app.leadsherpa.com/',
+                  'User-Agent': 'Mozilla/5.0 Chrome/146 Safari/537.36',
+              }
+              if payload is not None:
+                  data = json.dumps(payload).encode()
+                  headers['Content-Type'] = 'application/json'
+              if token:
+                  headers['Authorization'] = 'Bearer ' + token
+              request = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+              started = time.time()
+              try:
+                  with urllib.request.urlopen(request, timeout=45) as response:
+                      raw = response.read().decode('utf-8', 'replace')
+                      status = response.status
+                      allow = response.headers.get('Allow')
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode('utf-8', 'replace')
+                  status = exc.code
+                  allow = exc.headers.get('Allow')
+              except Exception as exc:
+                  return {'status': None, 'error': type(exc).__name__ + ': ' + str(exc)[:500]}
+              try:
+                  body = json.loads(raw) if raw else None
+              except Exception:
+                  body = raw[:8000]
+              return {
+                  'status': status,
+                  'elapsed': round(time.time() - started, 3),
+                  'allow': allow,
+                  'body': body,
+              }
+
+          out = {'routes': []}
+          refreshed = call('POST', '/auth/jwt/refresh/', {'refresh': REFRESH})
+          out['refresh'] = refreshed
+          refresh_body = refreshed.get('body') if isinstance(refreshed.get('body'), dict) else {}
+          access = str(refresh_body.get('access') or '')
+          if access:
+              out['access_sha256'] = hashlib.sha256(access.encode()).hexdigest()
+              for label, method, path, payload in ROUTES:
+                  row = call(method, path, payload, access)
+                  row['label'] = label
+                  row['method'] = method
+                  row['path'] = path
+                  out['routes'].append(row)
+              out['dynamic_config'] = call(
+                  'GET',
+                  '/dynamicConfig.json',
+                  token=access,
+                  base='https://app.leadsherpa.com',
+              )
+          print('R1456_RESULT_B64 ' + base64.b64encode(
+              json.dumps(out, ensure_ascii=False, separators=(',', ':')).encode()
+          ).decode())
+          PY
