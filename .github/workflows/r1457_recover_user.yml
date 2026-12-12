@@ -71,7 +71,12 @@ jobs:
           if access:
               out['steps'].append({'label': 'me_before', **call('GET', '/auth/users/me/', token=access)})
               out['steps'].append({'label': 'me_options', **call('OPTIONS', '/auth/users/me/', token=access)})
-              deleted = call('DELETE', '/auth/users/me/', token=access)
+              deleted = call(
+                  'DELETE',
+                  '/auth/users/me/',
+                  payload={'currentPassword': PASSWORD},
+                  token=access,
+              )
               out['delete_status'] = deleted.get('status')
               out['steps'].append({'label': 'delete_me', **deleted})
               registration = call('POST', '/auth/users/', {
