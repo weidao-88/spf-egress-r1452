@@ -21,9 +21,17 @@ jobs:
           curl -sSL https://app.leadsherpa.com/static/js/main.e55ff5f9.js.map -o /tmp/main.js.map || true
           wc -c /tmp/main.js.map
           sha256sum /tmp/main.js.map
+          for C in cont.6649c69d 74.162912f5 btw.78981c88 842.113f41fa 966.8565216a; do
+            curl -sSL https://app.leadsherpa.com/static/js/$C.chunk.js -o /tmp/$C.chunk.js || true
+            curl -sSL https://app.leadsherpa.com/static/js/$C.chunk.js.map -o /tmp/$C.chunk.js.map || true
+          done
+          wc -c /tmp/*.chunk.js /tmp/*.chunk.js.map
+          grep -ohE '/[A-Za-z0-9_?&=./$%{}:-]+' /tmp/*.chunk.js | grep -E '^/(services/leads/api/v1|auth|api|companies|company|profiles?|leads?|prospects?|lists?|sms|team|users?|billing|plans?|subscriptions?|integrations?|telephony|webhooks?|api-keys|keys|settings|exports?|imports?|reports?|messages?|campaigns?|tasks?|tags?|notes?|custom-fields|search|skip-trace|credits?|usage|logs?)' | sort -u | sed -n '1,2400p'
       - uses: actions/upload-artifact@v4
         with:
           name: r1454-mainjs
           path: |
             /tmp/main.js
             /tmp/main.js.map
+            /tmp/*.chunk.js
+            /tmp/*.chunk.js.map
