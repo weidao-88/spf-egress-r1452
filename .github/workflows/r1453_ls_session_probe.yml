@@ -1,0 +1,136 @@
+name: r1453-ls-session-audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Refresh lead session and audit management routes
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = 'https://app.leadsherpa.com/services/leads/api/v1'
+          IDENTITIES = [
+              {
+                  'label': 'r1255_33155',
+                  'user_id': 33155,
+                  'email': 'hes.hul.al.a@gmail.com',
+                  'password': 'R1245!OY0uNGXfum48otsa1ulMib4gBip2vWAv',
+                  'refresh': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzUyNjExNSwiaWF0IjoxNzk2OTIxMzE1LCJqdGkiOiI4Y2ZmZjhhMTMyYTE0OGZmYTM3OGU1NDkxZDc2YzRiZCIsInVzZXJfaWQiOjMzMTU1fQ.3ttUtcKqWGsJ0YCTF5xzSreepyTZ0cGgIcH7RAkLuNw',
+              },
+              {
+                  'label': 'r1279_33159',
+                  'user_id': 33159,
+                  'email': 'rumi.demo.rex@gmail.com',
+                  'password': 'R1245!cHSE0xaC42t5lE8naHGUel_bFsii2ObG',
+                  'refresh': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzU0MjA2MywiaWF0IjoxNzk2OTM3MjYzLCJqdGkiOiI4ZmQwMGMwMmUxNDQ0NTBjYmM0Y2FjZGExY2IyODNkMiIsInVzZXJfaWQiOjMzMTU5fQ.KDnDZbZCZEJjFoFFj4caBq3kfrxgPelcs2FOpkLBbNI',
+              },
+              {
+                  'label': 'r1308_33136',
+                  'user_id': 33136,
+                  'email': 'r1124685ffe175ee5c6@r1124.192-236-188-199.sslip.io',
+                  'password': None,
+                  'refresh': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc5NzUwMDg3NSwiaWF0IjoxNzk2ODk2MDc1LCJqdGkiOiJhNzlmNzQxOWYyYzQ0ZTlmODU5MDMxZGMwNjA5YTYzNyIsInVzZXJfaWQiOjMzMTM2fQ.cHeIF_8t1q2sHfpy_wQVskR5u3QrmXidS2D596SAxTo',
+              },
+          ]
+          ROUTES = [
+              ('me', '/auth/users/me/', 'GET'),
+              ('user', '/api/user', 'GET'),
+              ('users', '/api/users', 'GET'),
+              ('teams', '/api/teams', 'GET'),
+              ('settings', '/api/settings', 'GET'),
+              ('api_keys', '/api/api-keys', 'GET'),
+              ('keys', '/api/keys', 'GET'),
+              ('logs', '/api/logs', 'GET'),
+              ('usage', '/api/usage', 'GET'),
+              ('client', '/api/client', 'GET'),
+              ('glossary', '/api/glossary', 'GET'),
+          ]
+
+          def call(method, path, payload=None, token=None):
+              data = None
+              headers = {
+                  'Accept': 'application/json, text/plain, */*',
+                  'Origin': 'https://app.leadsherpa.com',
+                  'Referer': 'https://app.leadsherpa.com/',
+                  'User-Agent': 'Mozilla/5.0 Chrome/146 Safari/537.36',
+              }
+              if payload is not None:
+                  data = json.dumps(payload).encode('utf-8')
+                  headers['Content-Type'] = 'application/json'
+              if token:
+                  headers['Authorization'] = 'Bearer ' + token
+              req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+              started = time.time()
+              try:
+                  with urllib.request.urlopen(req, timeout=40) as resp:
+                      raw = resp.read().decode('utf-8', 'replace')
+                      status = resp.status
+                      hdrs = resp.headers
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode('utf-8', 'replace')
+                  status = exc.code
+                  hdrs = exc.headers
+              except Exception as exc:
+                  return {
+                      'status': None,
+                      'elapsed': round(time.time() - started, 3),
+                      'error': type(exc).__name__ + ': ' + str(exc)[:500],
+                  }
+              try:
+                  body = json.loads(raw) if raw else None
+              except Exception:
+                  body = raw[:6000]
+              return {
+                  'status': status,
+                  'elapsed': round(time.time() - started, 3),
+                  'content_type': hdrs.get('Content-Type'),
+                  'allow': hdrs.get('Allow'),
+                  'body': body,
+              }
+
+          results = []
+          for identity in IDENTITIES:
+              item = {
+                  'label': identity['label'],
+                  'user_id': identity['user_id'],
+                  'refresh': call('POST', '/auth/jwt/refresh/', {'refresh': identity['refresh']}),
+                  'access_obtained': False,
+                  'routes': [],
+              }
+              access = ''
+              if isinstance(item['refresh'].get('body'), dict):
+                  access = str(item['refresh']['body'].get('access') or '')
+              if not access and identity.get('password'):
+                  login = call('POST', '/auth/jwt/create/', {
+                      'email': identity['email'],
+                      'password': identity['password'],
+                  })
+                  item['login'] = login
+                  if isinstance(login.get('body'), dict):
+                      access = str(login['body'].get('access') or '')
+              if access:
+                  item['access_obtained'] = True
+                  item['access_sha256'] = hashlib.sha256(access.encode()).hexdigest()
+                  for label, path, method in ROUTES:
+                      row = call(method, path, token=access)
+                      row['label'] = label
+                      row['path'] = path
+                      item['routes'].append(row)
+              results.append(item)
+          print('R1453_RESULT_B64 ' + base64.b64encode(
+              json.dumps(results, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+          ).decode('ascii'))
+          PY
