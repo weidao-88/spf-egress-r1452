@@ -13,3 +13,7 @@ jobs:
           sha256sum /tmp/index.html
           head -c 12000 /tmp/index.html
           grep -oE '(src|href)=[^ ]+\.(js|mjs)[^ ]*' /tmp/index.html | tr -d '\042\047' | sed -e 's/^src=//' -e 's/^href=//' | sort -u | sed -n '1,120p'
+          curl -sSL https://app.leadsherpa.com/static/js/main.e55ff5f9.js -o /tmp/main.js
+          wc -c /tmp/main.js
+          sha256sum /tmp/main.js
+          grep -oE '/[A-Za-z0-9_?&=./$%{}:-]+' /tmp/main.js | grep -E '^/(services/leads/api/v1|auth|api|companies|company|profiles?|leads?|prospects?|lists?|sms|team|users?|billing|plans?|subscriptions?|integrations?|telephony|webhooks?|api-keys|keys|settings|exports?|imports?|reports?|messages?|campaigns?|tasks?|tags?|notes?|custom-fields|search|skip-trace|credits?|usage|logs?)' | sort -u | sed -n '1,1600p'
